@@ -5,151 +5,298 @@ import android.os.Bundle;
 import android.graphics.*;
 import android.view.*;
 import android.widget.*;
+import java.util.ArrayList;
 
 public class MainActivity extends Activity {
 
-    LinearLayout root;
-    TextView status;
-    PoolView pool;
-    String mode = "Aim Visualizer";
+    PoolTable table;
+    TextView info;
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        buildUI();
-    }
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
 
-    void buildUI() {
-        ScrollView scroll = new ScrollView(this);
-        root = new LinearLayout(this);
+        LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(18, 22, 18, 22);
-        root.setBackgroundColor(Color.rgb(7, 16, 12));
-        scroll.addView(root);
+        root.setPadding(12, 18, 12, 12);
+        root.setBackgroundColor(Color.rgb(7,16,12));
 
         TextView title = new TextView(this);
         title.setText("POOL ASSISTANT");
-        title.setTextColor(Color.rgb(40, 255, 120));
-        title.setTextSize(29);
+        title.setTextColor(Color.rgb(40,255,120));
+        title.setTextSize(28);
         title.setGravity(Gravity.CENTER);
         root.addView(title);
 
-        TextView subtitle = new TextView(this);
-        subtitle.setText("SMART BILLIARDS SYSTEM");
-        subtitle.setTextColor(Color.LTGRAY);
-        subtitle.setGravity(Gravity.CENTER);
-        subtitle.setPadding(0, 5, 0, 20);
-        root.addView(subtitle);
+        info = new TextView(this);
+        info.setTextColor(Color.WHITE);
+        info.setTextSize(16);
+        info.setGravity(Gravity.CENTER);
+        info.setPadding(5,12,5,12);
+        root.addView(info);
 
-        String[] modules = {
-            "Aim Visualizer",
-            "Bank Shot",
-            "Physics Lab",
-            "Shot Calculator"
-        };
+        table = new PoolTable();
+        root.addView(table, new LinearLayout.LayoutParams(
+            -1, 0, 1f));
 
-        for (String item : modules) {
-            Button b = new Button(this);
-            b.setText(item);
-            b.setTextColor(Color.WHITE);
-            b.setBackgroundTintList(
-                android.content.res.ColorStateList.valueOf(
-                    Color.rgb(20, 85, 48)));
-            LinearLayout.LayoutParams bp =
-                new LinearLayout.LayoutParams(-1, -2);
-            bp.setMargins(0, 5, 0, 5);
-            root.addView(b, bp);
-            b.setOnClickListener(v -> showModule(item));
-        }
+        Button shoot = new Button(this);
+        shoot.setText("SHOOT");
+        root.addView(shoot);
+        shoot.setOnClickListener(v -> table.shoot());
 
-        pool = new PoolView();
-        LinearLayout.LayoutParams pp =
-            new LinearLayout.LayoutParams(-1, 260);
-        pp.setMargins(0, 18, 0, 8);
-        root.addView(pool, pp);
+        Button reset = new Button(this);
+        reset.setText("RESET TABLE");
+        root.addView(reset);
+        reset.setOnClickListener(v -> table.reset());
 
-        status = new TextView(this);
-        status.setTextColor(Color.rgb(70, 255, 140));
-        status.setTextSize(17);
-        status.setGravity(Gravity.CENTER);
-        status.setPadding(0, 12, 0, 12);
-        root.addView(status);
-
-        showModule("Aim Visualizer");
-        setContentView(scroll);
+        setContentView(root);
+        table.updateInfo();
     }
 
-    void showModule(String name) {
-        mode = name;
-        if (status == null) return;
+    class Ball {
+        float x,y,vx,vy;
+        int color;
+        boolean active = true;
+        RuleEngine.BallType type;
 
-        if (name.equals("Aim Visualizer")) {
-            status.setText("AIM VISUALIZER\nTouch the table to aim.");
-        } else if (name.equals("Bank Shot")) {
-            status.setText("BANK SHOT\nWall reflection training mode.");
-        } else if (name.equals("Physics Lab")) {
-            status.setText("PHYSICS LAB\nOffline billiards simulation.");
-        } else {
-            status.setText("SHOT CALCULATOR\nTouch the table to change direction.");
+        Ball(float x,float y,int color,
+             RuleEngine.BallType type) {
+            this.x=x;
+            this.y=y;
+            this.color=color;
+            this.type=type;
         }
-        if (pool != null) pool.invalidate();
     }
 
-    class PoolView extends View {
+    class PoolTable extends View {
         Paint p = new Paint(3);
-        float ballX = 0.35f, ballY = 0.5f;
-        float targetX = 0.72f, targetY = 0.5f;
+        ArrayList<Ball> balls = new ArrayList<>();
+        float aimX, aimY;
+        float radius = 13;
+        boolean moving = false;
+        int remainingOwn = 7;
+        String message = "Touch the table to aim";
 
-        PoolView() { super(MainActivity.this); }
+        PoolTable() {
+            super(MainActivity.this);
+            reset();
+        }
+
+        void reset() {
+            balls.clear();
+            remainingOwn = 7;
+            moving = false;
+
+            balls.add(new Ball(.22f,.50f,Color.WHITE,
+                RuleEngine.BallType.CUE_BALL));
+
+            int[] colors = {
+                Color.RED, Color.BLUE
+            };
+
+            for(int i=0;i<7;i++) {
+                balls.add(new Ball(
+                    .62f+(i%3)*.045f,
+                    .32f+(i/3)*.075f,
+                    colors[0],
+                    RuleEngine.BallType.OWN_BALL));
+            }
+
+            for(int i=0;i<7;i++) {
+                balls.add(new Ball(
+                    .76f+(i%3)*.035f,
+                    .30f+(i/3)*.075f,
+                    colors[1],
+                    RuleEngine.BallType.OPPONENT_BALL));
+            }
+
+            balls.add(new Ball(.88f,.50f,Color.BLACK,
+                RuleEngine.BallType.BLACK_8));
+
+            aimX = .50f;
+            aimY = .50f;
+            message = "Touch table to aim";
+            invalidate();
+            updateInfo();
+        }
+
+        Ball cue() {
+            return balls.get(0);
+        }
+
+        void shoot() {
+            if(moving) return;
+
+            Ball c = cue();
+            float dx = aimX*getWidth()-c.x;
+            float dy = aimY*getHeight()-c.y;
+            float len = (float)Math.sqrt(dx*dx+dy*dy);
+
+            if(len < 10) {
+                message = "Choose a direction first";
+                updateInfo();
+                return;
+            }
+
+            float power = Math.min(13f,len/18f);
+            c.vx = dx/len*power;
+            c.vy = dy/len*power;
+            moving = true;
+            message = "Simulating shot...";
+            updateInfo();
+            postInvalidate();
+        }
 
         @Override
-        protected void onDraw(Canvas c) {
-            super.onDraw(c);
-            float w = getWidth(), h = getHeight();
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w=getWidth(), h=getHeight();
 
-            p.setColor(Color.rgb(105, 62, 30));
-            c.drawRoundRect(0, 0, w, h, 18, 18, p);
+            radius = Math.max(9,Math.min(w,h)*.035f);
 
-            p.setColor(Color.rgb(12, 105, 65));
-            c.drawRoundRect(12, 12, w-12, h-12, 12, 12, p);
+            p.setColor(Color.rgb(105,62,30));
+            canvas.drawRect(0,0,w,h,p);
 
+            p.setColor(Color.rgb(12,105,65));
+            canvas.drawRect(12,12,w-12,h-12,p);
+
+            float pocket = radius*1.5f;
             p.setColor(Color.BLACK);
-            float r = 13;
-            c.drawCircle(15, 15, r, p);
-            c.drawCircle(w-15, 15, r, p);
-            c.drawCircle(15, h-15, r, p);
-            c.drawCircle(w-15, h-15, r, p);
+            canvas.drawCircle(15,15,pocket,p);
+            canvas.drawCircle(w/2,15,pocket,p);
+            canvas.drawCircle(w-15,15,pocket,p);
+            canvas.drawCircle(15,h-15,pocket,p);
+            canvas.drawCircle(w/2,h-15,pocket,p);
+            canvas.drawCircle(w-15,h-15,pocket,p);
 
-            float x1 = ballX*w, y1 = ballY*h;
-            float x2 = targetX*w, y2 = targetY*h;
+            Ball c=cue();
+            if(!moving) {
+                p.setColor(Color.YELLOW);
+                p.setStrokeWidth(2);
+                canvas.drawLine(c.x,c.y,aimX*w,aimY*h,p);
+            }
 
-            p.setColor(Color.WHITE);
-            c.drawLine(x1, y1, x2, y2, p);
+            for(Ball b:balls) {
+                if(!b.active) continue;
+                p.setColor(b.color);
+                canvas.drawCircle(b.x,b.y,radius,p);
+                p.setColor(Color.WHITE);
+                p.setStyle(Paint.Style.STROKE);
+                canvas.drawCircle(b.x,b.y,radius,p);
+                p.setStyle(Paint.Style.FILL);
+            }
 
-            p.setColor(Color.YELLOW);
-            p.setStrokeWidth(3);
-            c.drawLine(x1, y1, x1+(x2-x1)*1.5f,
-                       y1+(y2-y1)*1.5f, p);
+            if(moving) {
+                step();
+                postInvalidateDelayed(16);
+            }
+        }
 
-            p.setColor(Color.WHITE);
-            c.drawCircle(x1, y1, 10, p);
+        void step() {
+            float w=getWidth(), h=getHeight();
+            boolean any=false;
 
-            p.setColor(Color.RED);
-            c.drawCircle(x2, y2, 10, p);
+            for(Ball b:balls) {
+                if(!b.active) continue;
 
-            p.setColor(Color.WHITE);
-            p.setTextSize(13);
-            c.drawText("Tap table to move target ball", 20, h-22, p);
+                b.x+=b.vx;
+                b.y+=b.vy;
+                b.vx*=.985f;
+                b.vy*=.985f;
+
+                if(b.x<25 || b.x>w-25) b.vx*=-.85f;
+                if(b.y<25 || b.y>h-25) b.vy*=-.85f;
+
+                if(Math.abs(b.vx)+Math.abs(b.vy)>.12f)
+                    any=true;
+                else {
+                    b.vx=0;
+                    b.vy=0;
+                }
+            }
+
+            for(int i=0;i<balls.size();i++) {
+                Ball a=balls.get(i);
+                if(!a.active) continue;
+
+                for(int j=i+1;j<balls.size();j++) {
+                    Ball b=balls.get(j);
+                    if(!b.active) continue;
+
+                    float dx=b.x-a.x, dy=b.y-a.y;
+                    float d=(float)Math.sqrt(dx*dx+dy*dy);
+                    if(d>0 && d<radius*2) {
+                        float nx=dx/d, ny=dy/d;
+                        float av=a.vx*nx+a.vy*ny;
+                        float bv=b.vx*nx+b.vy*ny;
+                        float change=bv-av;
+                        a.vx+=change*nx;
+                        a.vy+=change*ny;
+                        b.vx-=change*nx;
+                        b.vy-=change*ny;
+                    }
+                }
+            }
+
+            float[][] holes = {
+                {15,15},{w/2,15},{w-15,15},
+                {15,h-15},{w/2,h-15},{w-15,h-15}
+            };
+
+            for(Ball b:balls) {
+                if(!b.active) continue;
+
+                for(float[] hole:holes) {
+                    float dx=b.x-hole[0],dy=b.y-hole[1];
+                    if(Math.sqrt(dx*dx+dy*dy)<radius*1.35f) {
+                        RuleEngine.Result result =
+                            RuleEngine.checkPocket(
+                                b.type,remainingOwn);
+
+                        if(result ==
+                           RuleEngine.Result.CUE_BALL_SCRATCH) {
+                            b.vx=0;
+                            b.vy=0;
+                            b.x=w*.22f;
+                            b.y=h*.5f;
+                            message="FOUL: Cue ball protected";
+                        } else if(result ==
+                           RuleEngine.Result.BLACK_BALL_TOO_EARLY) {
+                            b.vx=0;
+                            b.vy=0;
+                            b.x=w*.88f;
+                            b.y=h*.5f;
+                            message="8 BALL TOO EARLY";
+                        } else {
+                            b.active=false;
+                            if(b.type==
+                               RuleEngine.BallType.OWN_BALL)
+                                remainingOwn--;
+                            message="Ball pocketed";
+                        }
+                        break;
+                    }
+                }
+            }
+
+            if(!any) {
+                moving=false;
+                message += " | Shot complete";
+                updateInfo();
+            }
+        }
+
+        void updateInfo() {
+            info.setText(message+"\nYour balls remaining: "+
+                remainingOwn);
         }
 
         @Override
         public boolean onTouchEvent(android.view.MotionEvent e) {
-            if (e.getAction() == MotionEvent.ACTION_DOWN ||
-                e.getAction() == MotionEvent.ACTION_MOVE) {
-                targetX = Math.max(0.08f,
-                    Math.min(0.92f, e.getX()/getWidth()));
-                targetY = Math.max(0.12f,
-                    Math.min(0.88f, e.getY()/getHeight()));
+            if(e.getAction()==MotionEvent.ACTION_DOWN ||
+               e.getAction()==MotionEvent.ACTION_MOVE) {
+                aimX=e.getX()/getWidth();
+                aimY=e.getY()/getHeight();
                 invalidate();
                 return true;
             }
